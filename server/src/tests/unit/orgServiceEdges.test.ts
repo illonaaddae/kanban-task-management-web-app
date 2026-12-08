@@ -26,8 +26,12 @@ const ORG_ID = new Types.ObjectId();
 const OWNER = new Types.ObjectId();
 const MEMBER = new Types.ObjectId();
 
-function fakeUser(id: Types.ObjectId, email = "someone@example.com"): UserDocument {
-  return { _id: id, email, name: "Someone" } as unknown as UserDocument;
+function fakeUser(
+  id: Types.ObjectId,
+  email = "someone@example.com",
+  emailVerified = true,
+): UserDocument {
+  return { _id: id, email, name: "Someone", emailVerified } as unknown as UserDocument;
 }
 
 function fakeOrg(members: unknown[] = []): OrganizationDocument {
@@ -335,6 +339,17 @@ describe("invitationService.acceptById", () => {
         fakeUser(MEMBER, "someone.else@example.com"),
       ),
     ).rejects.toMatchObject({ statusCode: 404 });
+    expect(mockedOrgs.addMember).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unverified account before looking up the invitation", async () => {
+    await expect(
+      invitationService.acceptById(
+        new Types.ObjectId().toString(),
+        fakeUser(MEMBER, "invitee@example.com", false),
+      ),
+    ).rejects.toMatchObject({ statusCode: 403 });
+    expect(mockedInvitations.findById).not.toHaveBeenCalled();
     expect(mockedOrgs.addMember).not.toHaveBeenCalled();
   });
 

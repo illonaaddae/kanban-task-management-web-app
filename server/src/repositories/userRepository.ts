@@ -11,6 +11,9 @@ export interface CreateUserInput {
   themePreference?: IUser["themePreference"];
   avatar?: string;
   googleId?: string;
+  emailVerified?: boolean;
+  emailVerificationTokenHash?: string;
+  emailVerificationExpiresAt?: Date;
 }
 
 /**
@@ -89,9 +92,107 @@ export const userRepository = {
     ).exec();
   },
 
-  /** Links a Google identity to an existing (email-matched) account. */
-  linkGoogleId(id: UserId, googleId: string): Promise<UserDocument | null> {
-    return User.findByIdAndUpdate(id, { googleId }, { new: true }).exec();
+  /**
+   * Links a Google identity to an existing account whose address Google has
+   * verified, and marks that address verified.
+   *
+   * When the account had *not* proved ownership of the address, whoever set its
+   * password may not be the Google user now claiming it (a pre-registered
+   * squatter). In that case the password is removed and tokenVersion bumped, so
+   * the Google user ends up the only one who can sign in and every session the
+   * squatter held is revoked.
+   */
+  async linkGoogleId(user: UserDocument, googleId: string): Promise<UserDocument | null> {
+    if (user.emailVerified) {
+      return User.findByIdAndUpdate(
+        user._id,
+        { $set: { googleId } },
+        { new: true },
+      ).exec();
+    }
+
+    // Conditional on still being unverified: if the owner verified in between,
+    // their password is legitimately theirs and must not be wiped.
+    const reclaimed = await User.findOneAndUpdate(
+      { _id: user._id, emailVerified: { $ne: true } },
+      {
+        $set: { googleId, emailVerified: true },
+        $unset: {
+          password: 1,
+          emailVerificationTokenHash: 1,
+          emailVerificationExpiresAt: 1,
+        },
+        $inc: { tokenVersion: 1 },
+      },
+      { new: true },
+    ).exec();
+
+    return (
+      reclaimed ??
+      User.findByIdAndUpdate(user._id, { $set: { googleId } }, { new: true }).exec()
+    );
+  },
+
+  /** Marks the address verified when Google vouches for it on a returning sign-in. */
+  markEmailVerified(id: UserId): Promise<UserDocument | null> {
+    return User.findByIdAndUpdate(
+      id,
+      {
+        $set: { emailVerified: true },
+        $unset: { emailVerificationTokenHash: 1, emailVerificationExpiresAt: 1 },
+      },
+      { new: true },
+    ).exec();
+  },
+
+  /**
+   * Stores a new verification token. With `replaceIfExpiresBy`, an outstanding
+   * token expiring after that date is kept and null is returned instead, which
+   * is how resends are throttled without a separate timestamp.
+   */
+  setEmailVerificationToken(
+    id: UserId,
+    tokenHash: string,
+    expiresAt: Date,
+    replaceIfExpiresBy?: Date,
+  ): Promise<UserDocument | null> {
+    const filter = replaceIfExpiresBy
+      ? {
+          _id: id,
+          $or: [
+            { emailVerificationExpiresAt: { $exists: false } },
+            { emailVerificationExpiresAt: { $lte: replaceIfExpiresBy } },
+          ],
+        }
+      : { _id: id };
+    return User.findOneAndUpdate(
+      filter,
+      {
+        $set: {
+          emailVerificationTokenHash: tokenHash,
+          emailVerificationExpiresAt: expiresAt,
+        },
+      },
+      { new: true },
+    ).exec();
+  },
+
+  /**
+   * Consumes a verification token: single use, and only while unexpired.
+   * Returns null for an unknown, used or expired token.
+   */
+  consumeEmailVerificationToken(tokenHash: string): Promise<UserDocument | null> {
+    return User.findOneAndUpdate(
+      {
+        emailVerificationTokenHash: tokenHash,
+        emailVerificationExpiresAt: { $gt: new Date() },
+      },
+      {
+        $set: { emailVerified: true },
+        $unset: { emailVerificationTokenHash: 1, emailVerificationExpiresAt: 1 },
+      },
+      { new: true },
+    ).exec();
   },
 
   deleteById(id: UserId): Promise<UserDocument | null> {

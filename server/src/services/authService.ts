@@ -1,8 +1,11 @@
+import crypto from "node:crypto";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
+import { env } from "../config/env";
 import type { UserDocument } from "../models/User";
 import { userRepository } from "../repositories/userRepository";
 import { AppError } from "../utils/AppError";
+import { emailService, type EmailResult } from "./emailService";
 import {
   generateTokens,
   verifyRefreshToken,
@@ -21,6 +24,50 @@ const DUMMY_HASH = "$2b$12$mnGeMfllYmJLA2e.kJ/SoudEYerqxj9BwU8a2mR6ATAW1YH9SfHl.
 
 /** One message for every login failure - never reveal which half was wrong. */
 const INVALID_CREDENTIALS = "Invalid credentials";
+
+/** How long an email verification link stays valid. */
+export const EMAIL_VERIFICATION_TTL_HOURS = 24;
+
+function hashToken(token: string): string {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+/** Minimum gap between verification emails to one account. */
+export const EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS = 60;
+
+const EMAIL_VERIFICATION_TTL_MS = EMAIL_VERIFICATION_TTL_HOURS * 60 * 60 * 1000;
+
+/**
+ * Mints a fresh single-use verification token for `user`, stores only its
+ * hash, and emails the link. With `throttle`, returns null without sending
+ * when the previous link went out within the cooldown.
+ */
+async function sendVerification(
+  user: UserDocument,
+  throttle = false,
+): Promise<EmailResult | null> {
+  const token = crypto.randomBytes(32).toString("base64url");
+  const now = Date.now();
+  const expiresAt = new Date(now + EMAIL_VERIFICATION_TTL_MS);
+  const replaceIfExpiresBy = throttle
+    ? new Date(now + EMAIL_VERIFICATION_TTL_MS - EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS * 1000)
+    : undefined;
+
+  const stored = await userRepository.setEmailVerificationToken(
+    user._id,
+    hashToken(token),
+    expiresAt,
+    replaceIfExpiresBy,
+  );
+  if (!stored) return null;
+
+  return emailService.sendEmailVerification({
+    to: user.email,
+    name: user.name,
+    verifyUrl: `${env.FRONTEND_URL.replace(/\/+$/, "")}/verify-email/${token}`,
+    expiresInHours: EMAIL_VERIFICATION_TTL_HOURS,
+  });
+}
 
 export interface AuthResult {
   user: UserDocument;
@@ -63,15 +110,56 @@ function toAuthError(error: unknown, context: "access" | "refresh"): AppError {
 }
 
 export const authService = {
-  /** 409 when the email is taken; the unique index covers the race. */
+  /**
+   * 409 when the email is taken; the unique index covers the race.
+   *
+   * The account starts with `emailVerified: false` and a verification link is
+   * emailed. Until it is followed, nothing that treats the address as proof of
+   * identity (Google linking, invitations matched by email) trusts it.
+   */
   async register({ name, email, password }: RegisterParams): Promise<AuthResult> {
     if (await userRepository.existsByEmail(email)) {
       throw AppError.conflict("An account with this email already exists");
     }
 
-    const user = await userRepository.create({ name, email, password });
+    const user = await userRepository.create({
+      name,
+      email,
+      password,
+      emailVerified: false,
+    });
+
+    await sendVerification(user);
 
     return { user, tokens: generateTokens(payloadFor(user)) };
+  },
+
+  /** Consumes a link from the verification email. 400 for any unusable token. */
+  async verifyEmail(token: string): Promise<UserDocument> {
+    const user = await userRepository.consumeEmailVerificationToken(hashToken(token));
+    if (!user) {
+      throw AppError.badRequest(
+        "This verification link is invalid or has expired. Request a new one.",
+      );
+    }
+    return user;
+  },
+
+  /** Emails a new verification link, replacing any outstanding one. */
+  async resendVerification(user: UserDocument): Promise<{ alreadyVerified: boolean }> {
+    if (user.emailVerified) return { alreadyVerified: true };
+
+    const result = await sendVerification(user, true);
+    if (!result) {
+      throw new AppError(
+        "A verification link was sent less than a minute ago. Check your inbox, or try again shortly.",
+        429,
+      );
+    }
+    if (!result.delivered) {
+      throw new AppError("We could not send the verification email right now. Try again later.", 503);
+    }
+    return { alreadyVerified: false };
   },
 
   /**

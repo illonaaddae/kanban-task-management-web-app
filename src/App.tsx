@@ -30,6 +30,9 @@ const Docs = lazy(() => import("./pages/Docs").then((m) => ({ default: m.Docs })
 const AcceptInvite = lazy(() =>
   import("./pages/AcceptInvite").then((m) => ({ default: m.AcceptInvite })),
 );
+const VerifyEmail = lazy(() =>
+  import("./pages/VerifyEmail").then((m) => ({ default: m.VerifyEmail })),
+);
 const Admin = lazy(() => import("./pages/Admin").then((m) => ({ default: m.Admin })));
 const Teams = lazy(() => import("./pages/Teams").then((m) => ({ default: m.Teams })));
 const MyTasks = lazy(() =>
@@ -86,6 +89,7 @@ function App() {
         {/* Public on purpose: an invitee may not have an account yet, and this
             page is what tells them which address to register with. */}
         <Route path="/invite/:token" element={<AcceptInvite />} />
+        <Route path="/verify-email/:token" element={<VerifyEmail />} />
 
         {/* Protected routes with shared layout */}
         <Route

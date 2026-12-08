@@ -14,6 +14,7 @@ export interface AuthedUser {
     email: string;
     role: UserRole;
     themePreference: string;
+    emailVerified: boolean;
   };
   /** Ready to spread into `.set(...)`. */
   authHeader: { Authorization: string };
@@ -24,6 +25,11 @@ export interface RegisterOverrides {
   email?: string;
   password?: string;
   role?: UserRole;
+  /**
+   * Marks the address verified, standing in for following the emailed link.
+   * Registration alone leaves an account unverified.
+   */
+  verified?: boolean;
 }
 
 let sequence = 0;
@@ -60,6 +66,11 @@ export async function registerAndLogin(
   if (overrides.role && overrides.role !== user.role) {
     await User.findByIdAndUpdate(user.id, { role: overrides.role });
     user.role = overrides.role;
+  }
+
+  if (overrides.verified) {
+    await User.findByIdAndUpdate(user.id, { emailVerified: true });
+    user.emailVerified = true;
   }
 
   return {

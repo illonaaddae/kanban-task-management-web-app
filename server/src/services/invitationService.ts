@@ -307,12 +307,20 @@ export const invitationService = {
   /**
    * Redeems an invitation the caller found in their own pending list.
    *
-   * No token involved, and no weaker for it: the address match below is what
-   * actually authorises this, and unlike the emailed link this path also requires
-   * a session. `/invitations/mine` deliberately does not return tokens, so
+   * No token involved, so the address match is what authorises this - which is
+   * only meaningful once the account has verified that address. `/invitations/mine` deliberately does not return tokens, so
    * without this an invitee who no longer has the email would be stuck.
    */
   async acceptById(invitationId: string, user: UserDocument): Promise<AcceptResult> {
+    // Without the token, the address is the only thing linking this caller to
+    // the invitation, and registering an address proves nothing about owning
+    // it. Only a verified address is trusted here.
+    if (!user.emailVerified) {
+      throw AppError.forbidden(
+        "Verify your email address before accepting invitations sent to it.",
+      );
+    }
+
     const invitation = await invitationRepository.findById(invitationId);
 
     // Not "forbidden": an invitation for somebody else is not the caller's to
@@ -329,7 +337,8 @@ export const invitationService = {
   },
 
   /**
-   * Invitations waiting for the signed-in user's address.
+   * Invitations waiting for the signed-in user's address. Empty until that
+   * address is verified.
    *
    * Lets someone who registered *after* being invited find the invitation
    * without needing the email again - the common case when an invite goes to
@@ -338,6 +347,10 @@ export const invitationService = {
   async listForUser(user: UserDocument): Promise<
     Array<{ id: string; organizationName: string; role: OrgMemberRole; expiresAt: string }>
   > {
+    // An unverified account may belong to someone who registered another
+    // person's address; it must not learn of, or be offered, their invitations.
+    if (!user.emailVerified) return [];
+
     const invitations = await invitationRepository.findPendingForEmail(user.email);
 
     return invitations.filter(isRedeemable).map((invitation) => {

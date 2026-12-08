@@ -25,6 +25,7 @@ import {
   useUpdateMemberRole,
 } from '../queries/orgs';
 import type { OrgGrantableRole, OrgMember, PendingInvitation } from '../services/orgApi';
+import { api } from '../services/api';
 import toast from 'react-hot-toast';
 import styles from './Teams.module.css';
 
@@ -82,6 +83,19 @@ export function Teams() {
 
   const { data: organizations = [], isPending: orgsLoading } = useOrganizations();
   const { data: myInvitations = [] } = useMyInvitations();
+  const [sendingVerification, setSendingVerification] = useState(false);
+
+  const handleResendVerification = async () => {
+    setSendingVerification(true);
+    try {
+      await api.post('/auth/verify-email/resend');
+      toast.success(`Verification link sent to ${currentUser?.email ?? 'your inbox'}`);
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : 'Could not send a verification link');
+    } finally {
+      setSendingVerification(false);
+    }
+  };
   const { data: boards = [] } = useBoards();
 
   const [activeOrgId, setActiveOrgId] = useState<string | undefined>(undefined);
@@ -366,6 +380,28 @@ export function Teams() {
             : 'The teams you belong to, and how the work on their boards is going.'}
         </p>
       </header>
+
+      {/* Only the API provider tracks this; undefined means "not applicable". */}
+      {currentUser?.emailVerified === false && (
+        <section className={styles.callout}>
+          <h2 className={styles.sectionTitle}>Verify your email address</h2>
+          <div className={styles.row}>
+            <div className={styles.identity}>
+              <div className={styles.email}>
+                Invitations sent to {currentUser.email} show up here once you
+                confirm you own it.
+              </div>
+            </div>
+            <Button
+              size="small"
+              disabled={sendingVerification}
+              onClick={() => void handleResendVerification()}
+            >
+              Send verification link
+            </Button>
+          </div>
+        </section>
+      )}
 
       {/* Invitations addressed to this account, first: somebody who registered
           after being invited comes here looking for exactly this. */}

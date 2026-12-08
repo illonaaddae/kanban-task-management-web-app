@@ -644,7 +644,7 @@ describe("GET /invitations/mine", () => {
   it("finds invitations waiting for the caller's address", async () => {
     const owner = await registerAndLogin(app);
     const org = await createOrg(owner, "Acme");
-    const invitee = await registerAndLogin(app);
+    const invitee = await registerAndLogin(app, { verified: true });
     await inviteAddress(owner, org.id, invitee.user.email);
 
     // The path someone takes when they registered *after* being invited and no
@@ -659,6 +659,22 @@ describe("GET /invitations/mine", () => {
       organizationName: "Acme",
       role: "member",
     });
+  });
+
+  it("hides invitations from an account that has not verified the address", async () => {
+    // Anyone can register an address they do not own; until it is verified the
+    // account must not see invitations sent to it.
+    const owner = await registerAndLogin(app);
+    const org = await createOrg(owner, "Acme");
+    const squatter = await registerAndLogin(app);
+    await inviteAddress(owner, org.id, squatter.user.email);
+
+    const res = await request(app)
+      .get("/invitations/mine")
+      .set(squatter.authHeader)
+      .expect(200);
+
+    expect(res.body.data.invitations).toEqual([]);
   });
 
   it("is empty for someone with no invitations", async () => {
@@ -676,7 +692,7 @@ describe("GET /invitations/mine", () => {
 describe("POST /invitations/mine/:invitationId/accept", () => {
   it("joins without the token, for someone who no longer has the email", async () => {
     const owner = await registerAndLogin(app);
-    const invitee = await registerAndLogin(app);
+    const invitee = await registerAndLogin(app, { verified: true });
     const org = await createOrg(owner);
     await inviteAddress(owner, org.id, invitee.user.email, "admin");
 
@@ -696,10 +712,28 @@ describe("POST /invitations/mine/:invitationId/accept", () => {
     expect(stored?.members).toHaveLength(1);
   });
 
+  it("403s an account that has not verified the invited address", async () => {
+    const owner = await registerAndLogin(app);
+    const squatter = await registerAndLogin(app);
+    const org = await createOrg(owner);
+    await inviteAddress(owner, org.id, squatter.user.email, "admin");
+
+    const invitation = await Invitation.findOne({ organization: org.id });
+
+    await request(app)
+      .post(`/invitations/mine/${invitation!._id.toString()}/accept`)
+      .set(squatter.authHeader)
+      .expect(403);
+
+    const stored = await Organization.findById(org.id);
+    expect(stored?.members).toHaveLength(0);
+    expect((await Invitation.findById(invitation!._id))?.status).toBe("pending");
+  });
+
   it("404s an invitation addressed to somebody else", async () => {
     const owner = await registerAndLogin(app);
-    const invitee = await registerAndLogin(app);
-    const wrongPerson = await registerAndLogin(app);
+    const invitee = await registerAndLogin(app, { verified: true });
+    const wrongPerson = await registerAndLogin(app, { verified: true });
     const org = await createOrg(owner);
     await inviteAddress(owner, org.id, invitee.user.email);
 
@@ -718,7 +752,7 @@ describe("POST /invitations/mine/:invitationId/accept", () => {
 
   it("404s an expired invitation", async () => {
     const owner = await registerAndLogin(app);
-    const invitee = await registerAndLogin(app);
+    const invitee = await registerAndLogin(app, { verified: true });
     const org = await createOrg(owner);
     await inviteAddress(owner, org.id, invitee.user.email);
 
