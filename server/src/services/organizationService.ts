@@ -235,7 +235,15 @@ export const organizationService = {
       throw AppError.notFound("That user is not a member of this organization");
     }
 
-    return this.getDetailed(org._id.toString(), myOrgRole);
+    // A caller changing their own role gets their new role back, not the old one.
+    const nextMyRole: EffectiveOrgRole =
+      targetUserId === caller._id.toString()
+        ? role === "admin"
+          ? "orgAdmin"
+          : "member"
+        : myOrgRole;
+
+    return this.getDetailed(org._id.toString(), nextMyRole);
   },
 
   /**

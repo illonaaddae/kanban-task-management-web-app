@@ -883,11 +883,13 @@ describe("PATCH /orgs/:id/members/:userId - admins are the owner's to manage", (
     const org = await createOrg(owner);
     await addMember(owner, org.id, admin, "admin");
 
-    await request(app)
+    const res = await request(app)
       .patch(`/orgs/${org.id}/members/${admin.user.id}`)
       .set(admin.authHeader)
       .send({ role: "member" })
       .expect(200);
+
+    expect(res.body.data.organization.myRole).toBe("member");
   });
 
   it("lets the owner demote an admin", async () => {
