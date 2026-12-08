@@ -1,9 +1,13 @@
 import { z } from "zod";
 
-/** 24-character hex - a Mongo ObjectId. */
+/**
+ * 24-character hex - a Mongo ObjectId. Lowercased so string comparisons against
+ * `ObjectId#toString()` agree with what Mongo matches.
+ */
 export const objectIdSchema = z
   .string()
-  .regex(/^[a-f\d]{24}$/i, "Must be a valid id");
+  .regex(/^[a-f\d]{24}$/i, "Must be a valid id")
+  .transform((id) => id.toLowerCase());
 
 export const idParamSchema = z.object({ id: objectIdSchema });
 
