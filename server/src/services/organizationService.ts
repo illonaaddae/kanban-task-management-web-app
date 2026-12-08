@@ -83,16 +83,19 @@ function assertCanManageMember(
   org: OrganizationDocument,
   targetUserId: string,
   myOrgRole: EffectiveOrgRole,
-  callerId: string,
+  caller: UserDocument,
   newRole?: OrgMemberRole,
 ): void {
-  if (myOrgRole === "owner" || myOrgRole === "admin") return;
+  // A platform admin who also holds a membership keeps that role in myOrgRole.
+  if (myOrgRole === "owner" || myOrgRole === "admin" || caller.role === "admin") {
+    return;
+  }
 
   const target = org.members.find((m) => m.user.toString() === targetUserId);
   // Not a member: let the caller's 404 handle it rather than leak a 403.
   if (!target) return;
 
-  const isSelf = targetUserId === callerId;
+  const isSelf = targetUserId === caller._id.toString();
   const touchesAdmin = target.role === "admin" && !isSelf;
   const grantsAdmin = newRole === "admin" && target.role !== "admin";
 
@@ -213,7 +216,7 @@ export const organizationService = {
     targetUserId: string,
     role: OrgMemberRole,
     myOrgRole: EffectiveOrgRole,
-    callerId: string,
+    caller: UserDocument,
   ): Promise<OrganizationDetailView> {
     if (org.owner.toString() === targetUserId) {
       throw AppError.badRequest(
@@ -221,7 +224,7 @@ export const organizationService = {
       );
     }
 
-    assertCanManageMember(org, targetUserId, myOrgRole, callerId, role);
+    assertCanManageMember(org, targetUserId, myOrgRole, caller, role);
 
     const updated = await organizationRepository.updateMemberRole(
       org._id,
@@ -243,7 +246,7 @@ export const organizationService = {
     org: OrganizationDocument,
     targetUserId: string,
     myOrgRole: EffectiveOrgRole,
-    callerId: string,
+    caller: UserDocument,
   ): Promise<void> {
     if (org.owner.toString() === targetUserId) {
       throw AppError.badRequest(
@@ -251,7 +254,7 @@ export const organizationService = {
       );
     }
 
-    assertCanManageMember(org, targetUserId, myOrgRole, callerId);
+    assertCanManageMember(org, targetUserId, myOrgRole, caller);
 
     const updated = await organizationRepository.removeMember(
       org._id,

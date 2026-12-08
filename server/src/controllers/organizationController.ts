@@ -97,7 +97,7 @@ export const updateMemberRole = catchAsync(async (req: Request, res: Response) =
     userId,
     role,
     myOrgRole,
-    user._id.toString(),
+    user,
   );
 
   res.status(200).json({ status: "success", data: { organization } });
@@ -118,7 +118,10 @@ export const removeMember = catchAsync(async (req: Request, res: Response) => {
 
   const isSelf = userId === user._id.toString();
   const canRemoveOthers =
-    myOrgRole === "owner" || myOrgRole === "orgAdmin" || myOrgRole === "admin";
+    myOrgRole === "owner" ||
+    myOrgRole === "orgAdmin" ||
+    myOrgRole === "admin" ||
+    user.role === "admin";
 
   if (!isSelf && !canRemoveOthers) {
     throw AppError.forbidden(
@@ -126,7 +129,7 @@ export const removeMember = catchAsync(async (req: Request, res: Response) => {
     );
   }
 
-  await organizationService.removeMember(org, userId, myOrgRole, user._id.toString());
+  await organizationService.removeMember(org, userId, myOrgRole, user);
 
   res.status(200).json({
     status: "success",

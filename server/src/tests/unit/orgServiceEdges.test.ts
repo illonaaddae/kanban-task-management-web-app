@@ -89,7 +89,7 @@ describe("organizationService - the organization vanished mid-request", () => {
         fakeOrg(),
         MEMBER.toString(),
         "owner",
-        OWNER.toString(),
+        fakeUser(OWNER, "owner@example.com"),
       ),
     ).rejects.toThrow(AppError);
   });

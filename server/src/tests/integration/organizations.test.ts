@@ -847,6 +847,36 @@ describe("PATCH /orgs/:id/members/:userId - admins are the owner's to manage", (
       .expect(403);
   });
 
+  it("403s an admin demoting a peer addressed by an uppercase id", async () => {
+    const owner = await registerAndLogin(app);
+    const admin = await registerAndLogin(app);
+    const peer = await registerAndLogin(app);
+    const org = await createOrg(owner);
+    await addMember(owner, org.id, admin, "admin");
+    await addMember(owner, org.id, peer, "admin");
+
+    await request(app)
+      .patch(`/orgs/${org.id}/members/${peer.user.id.toUpperCase()}`)
+      .set(admin.authHeader)
+      .send({ role: "member" })
+      .expect(403);
+  });
+
+  it("lets a platform admin who is a plain member demote an admin", async () => {
+    const owner = await registerAndLogin(app);
+    const platformAdmin = await registerAndLogin(app, { role: "admin" });
+    const admin = await registerAndLogin(app);
+    const org = await createOrg(owner);
+    await addMember(owner, org.id, platformAdmin);
+    await addMember(owner, org.id, admin, "admin");
+
+    await request(app)
+      .patch(`/orgs/${org.id}/members/${admin.user.id}`)
+      .set(platformAdmin.authHeader)
+      .send({ role: "member" })
+      .expect(200);
+  });
+
   it("lets an admin step down on their own", async () => {
     const owner = await registerAndLogin(app);
     const admin = await registerAndLogin(app);
