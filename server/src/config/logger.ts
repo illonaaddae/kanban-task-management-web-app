@@ -11,6 +11,9 @@ export const logger = pino({
       "req.headers.authorization",
       "req.headers.cookie",
       "res.headers['set-cookie']",
+      "req.query.code",
+      "req.query.state",
+      "req.query.nonce",
       "password",
       "*.password",
       "*.passwordConfirm",
@@ -37,5 +40,13 @@ export const logger = pino({
     },
   }),
 });
+
+/** Query parameters that carry OAuth secrets: the code, the CSRF state, and the frontend's sign-in nonce. */
+const SENSITIVE_QUERY_PARAM = /([?&](?:code|state|nonce)=)[^&#]*/gi;
+
+/** Masks OAuth secrets in a request URL before it is logged. */
+export function redactUrl(url: string): string {
+  return url.replace(SENSITIVE_QUERY_PARAM, "$1[REDACTED]");
+}
 
 export default logger;
