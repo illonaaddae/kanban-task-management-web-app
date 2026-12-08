@@ -531,7 +531,8 @@ export function Teams() {
                           <span className={`${styles.badge} ${styles.badgeOwner}`}>Owner</span>
                         ) : (
                           <>
-                            {canManageAdmins ? (
+                            {/* A team admin may still step down on their own row. */}
+                            {canManageAdmins || (isSelf && member.role === 'admin') ? (
                               <div className={styles.roleSelect}>
                                 <Dropdown
                                   value={member.role}
