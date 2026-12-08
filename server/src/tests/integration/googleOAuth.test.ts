@@ -2,7 +2,7 @@ import request from "supertest";
 import app from "../../app";
 import { env } from "../../config/env";
 import { User } from "../../models/User";
-import { STATE_COOKIE } from "../../services/googleAuthService";
+import { NONCE_COOKIE, STATE_COOKIE } from "../../services/googleAuthService";
 import { registerAndLogin } from "../fixtures/auth";
 
 /**
@@ -154,6 +154,28 @@ describe("GET /auth/google - redirect", () => {
     expect(queryState).toBe(stateFromResponse(res));
   });
 
+  it("parks a well-formed nonce in its own httpOnly cookie", async () => {
+    const nonce = "n".repeat(64);
+    const res = await request(app).get(`/auth/google?nonce=${nonce}`).expect(302);
+
+    const raw = res.headers["set-cookie"] as unknown as string[];
+    const cookie = raw.find((entry) => entry.startsWith(`${NONCE_COOKIE}=`))!;
+
+    expect(cookie.split(";")[0]).toBe(`${NONCE_COOKIE}=${nonce}`);
+    expect(cookie).toContain("HttpOnly");
+    expect(res.headers.location).not.toContain(nonce);
+  });
+
+  it("does not store a malformed nonce", async () => {
+    const res = await request(app)
+      .get(`/auth/google?nonce=${encodeURIComponent("bad&token=x")}`)
+      .expect(302);
+
+    const raw = res.headers["set-cookie"] as unknown as string[];
+    const cookie = raw.find((entry) => entry.startsWith(`${NONCE_COOKIE}=`));
+    expect(cookie?.split(";")[0]).toBe(`${NONCE_COOKIE}=`);
+  });
+
   it("mints a fresh state on every request", async () => {
     const first = await request(app).get("/auth/google").expect(302);
     const second = await request(app).get("/auth/google").expect(302);
@@ -273,6 +295,28 @@ describe("GET /auth/google/callback - successful sign-in", () => {
     const fragment = new URLSearchParams(location.split("#")[1]);
     expect(fragment.get("token")).toMatch(/^eyJ/);
     expect(fragment.get("refresh")).toMatch(/^eyJ/);
+  });
+
+  it("echoes the nonce from the start of the flow in the fragment", async () => {
+    mockGoogle({
+      sub: "google-sub-nonce",
+      email: "nonce@example.com",
+      email_verified: true,
+      name: "Nonce User",
+    });
+
+    const nonce = "n".repeat(64);
+    const start = await request(app).get(`/auth/google?nonce=${nonce}`).expect(302);
+    const state = stateFromResponse(start);
+
+    const res = await request(app)
+      .get(`/auth/google/callback?code=valid-code&state=${state}`)
+      .set("Cookie", `${STATE_COOKIE}=${state}; ${NONCE_COOKIE}=${nonce}`);
+
+    expect(res.status).toBe(302);
+    const fragment = new URLSearchParams(res.headers.location.split("#")[1]);
+    expect(fragment.get("nonce")).toBe(nonce);
+    expect(fragment.get("token")).toMatch(/^eyJ/);
   });
 
   it("issues our own JWTs, usable on /auth/me", async () => {

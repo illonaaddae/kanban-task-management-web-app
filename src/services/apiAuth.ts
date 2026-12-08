@@ -17,6 +17,17 @@ interface AuthResponse {
   refreshToken: string;
 }
 
+/** sessionStorage key for the nonce that ties a Google return to this tab. */
+export const OAUTH_NONCE_KEY = "kanban_oauth_nonce";
+
+/** The only route the backend sends sign-in tokens to. */
+const OAUTH_RETURN_PATH = "/login";
+
+function createOAuthNonce(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 function toUser(user: ApiUser): User {
   return {
     id: user.id,
@@ -116,10 +127,16 @@ export class ApiAuthService implements AuthService {
 
   /**
    * Hands the browser to the backend, which redirects to Google and comes back
-   * to `/login#token=…&refresh=…`. Never resolves - the page is navigating.
+   * to `/login#token=…&refresh=…&nonce=…`. Never resolves - the page is
+   * navigating.
+   *
+   * The nonce is kept in sessionStorage and echoed back by the backend, so
+   * `handleOAuthCallback` only accepts tokens from a sign-in this tab started.
    */
   async loginWithGoogle(): Promise<void> {
-    window.location.href = `${API_URL}/auth/google`;
+    const nonce = createOAuthNonce();
+    sessionStorage.setItem(OAUTH_NONCE_KEY, nonce);
+    window.location.href = `${API_URL}/auth/google?nonce=${encodeURIComponent(nonce)}`;
   }
 
   async loginWithSlack(): Promise<void> {
@@ -133,6 +150,11 @@ export class ApiAuthService implements AuthService {
    * never reach the server's access logs. The hash is cleared immediately with
    * `replaceState`, so the tokens do not sit in history or get copy-pasted with
    * the URL.
+   *
+   * Tokens are only accepted on `/login` and only when the fragment's `nonce`
+   * matches the one `loginWithGoogle` stored. Anything else is a link someone
+   * crafted to sign this browser into their own account (login CSRF), and is
+   * dropped without touching the current session.
    *
    * The Appwrite implementation took `(userId, secret)`; those are ignored here
    * because the tokens come from the fragment. The signature stays the same so
@@ -149,13 +171,26 @@ export class ApiAuthService implements AuthService {
       const refreshToken = params.get("refresh");
 
       if (accessToken) {
-        tokenStore.set(accessToken, refreshToken ?? undefined);
+        const expectedNonce = sessionStorage.getItem(OAUTH_NONCE_KEY);
+        // One-shot: a nonce is spent by the first return that presents tokens.
+        sessionStorage.removeItem(OAUTH_NONCE_KEY);
 
         window.history.replaceState(
           null,
           "",
           window.location.pathname + window.location.search,
         );
+
+        const startedHere =
+          window.location.pathname === OAUTH_RETURN_PATH &&
+          !!expectedNonce &&
+          params.get("nonce") === expectedNonce;
+
+        if (startedHere) {
+          tokenStore.set(accessToken, refreshToken ?? undefined);
+        } else {
+          console.warn("[OAuth] Ignored sign-in tokens this browser did not request");
+        }
       }
     }
 

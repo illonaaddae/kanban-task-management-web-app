@@ -1,6 +1,7 @@
 import type { CookieOptions, Request, Response } from "express";
 import { env } from "../config/env";
 import {
+  NONCE_COOKIE,
   STATE_COOKIE,
   STATE_TTL_MS,
   googleAuthService,
@@ -94,6 +95,15 @@ export const googleRedirect = catchAsync(async (req: Request, res: Response) => 
   const state = googleAuthService.createState();
   res.cookie(STATE_COOKIE, state, stateCookieOptions());
 
+  // Carried alongside the state and echoed back in the token fragment, so the
+  // SPA can tell its own sign-in apart from a forged `#token=` link.
+  const { nonce } = req.query as { nonce?: unknown };
+  if (googleAuthService.isValidNonce(nonce)) {
+    res.cookie(NONCE_COOKIE, nonce, stateCookieOptions());
+  } else {
+    res.clearCookie(NONCE_COOKIE, { ...stateCookieOptions(), maxAge: undefined });
+  }
+
   req.log?.info("Starting Google OAuth flow");
   res.redirect(302, googleAuthService.buildAuthUrl(state));
 });
@@ -119,9 +129,11 @@ export const googleCallback = catchAsync(async (req: Request, res: Response) => 
     };
 
     const cookieState = readCookie(req, STATE_COOKIE);
-    // One-shot: clear it before doing anything else so a replay of this URL
+    const cookieNonce = readCookie(req, NONCE_COOKIE);
+    // One-shot: clear them before doing anything else so a replay of this URL
     // cannot reuse the same state, even if the exchange below fails.
     res.clearCookie(STATE_COOKIE, { ...stateCookieOptions(), maxAge: undefined });
+    res.clearCookie(NONCE_COOKIE, { ...stateCookieOptions(), maxAge: undefined });
 
     // The user pressed "cancel" on the consent screen, or Google refused.
     if (providerError) {
@@ -151,7 +163,7 @@ export const googleCallback = catchAsync(async (req: Request, res: Response) => 
       "Google sign-in complete",
     );
 
-    res.redirect(302, googleAuthService.buildFrontendRedirect(tokens));
+    res.redirect(302, googleAuthService.buildFrontendRedirect(tokens, cookieNonce));
   } catch (error) {
     if (reportFailure(req, res, error)) return;
     throw error;

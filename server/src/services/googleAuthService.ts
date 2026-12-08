@@ -22,6 +22,21 @@ const GOOGLE_USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo";
 /** Name of the httpOnly cookie holding the CSRF state. */
 export const STATE_COOKIE = "oauth_state";
 
+/**
+ * Name of the httpOnly cookie holding the frontend's sign-in nonce.
+ *
+ * The SPA mints the nonce, keeps a copy in sessionStorage and passes it to
+ * `GET /auth/google`. It is echoed back in the token fragment so the SPA only
+ * accepts tokens from a sign-in that this browser tab started (login CSRF).
+ */
+export const NONCE_COOKIE = "oauth_nonce";
+
+const NONCE_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
+
+export function isValidNonce(value: unknown): value is string {
+  return typeof value === "string" && NONCE_PATTERN.test(value);
+}
+
 /** Ten minutes: long enough to finish a consent screen, short enough to matter. */
 export const STATE_TTL_MS = 10 * 60 * 1000;
 
@@ -207,11 +222,12 @@ export async function completeGoogleSignIn(code: string): Promise<GoogleAuthResu
  * server, so the pair cannot end up in access logs, proxy logs or a Referer
  * header on the next navigation.
  */
-export function buildFrontendRedirect(tokens: TokenPair): string {
+export function buildFrontendRedirect(tokens: TokenPair, nonce?: string): string {
   const fragment = new URLSearchParams({
     token: tokens.accessToken,
     refresh: tokens.refreshToken,
   });
+  if (isValidNonce(nonce)) fragment.set("nonce", nonce);
 
   return `${env.FRONTEND_URL.replace(/\/+$/, "")}/login#${fragment.toString()}`;
 }
@@ -259,6 +275,7 @@ export const googleAuthService = {
   assertConfigured,
   createState,
   statesMatch,
+  isValidNonce,
   buildAuthUrl,
   completeGoogleSignIn,
   buildFrontendRedirect,
