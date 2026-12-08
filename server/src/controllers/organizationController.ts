@@ -88,6 +88,7 @@ export const listMembers = catchAsync(async (req: Request, res: Response) => {
 
 export const updateMemberRole = catchAsync(async (req: Request, res: Response) => {
   const { org, myOrgRole } = requireOrg(req);
+  const user = requireUser(req);
   const { userId } = req.params as unknown as OrgUserParams;
   const { role } = req.body as UpdateMemberRoleInput;
 
@@ -96,6 +97,7 @@ export const updateMemberRole = catchAsync(async (req: Request, res: Response) =
     userId,
     role,
     myOrgRole,
+    user._id.toString(),
   );
 
   res.status(200).json({ status: "success", data: { organization } });
@@ -106,7 +108,8 @@ export const updateMemberRole = catchAsync(async (req: Request, res: Response) =
  *
  * The route only demands `member`, because leaving is a member's own business.
  * Removing *somebody else* needs admin, checked here where both the target and
- * the caller's role are known.
+ * the caller's role are known. Removing another admin needs the owner, checked
+ * in the service.
  */
 export const removeMember = catchAsync(async (req: Request, res: Response) => {
   const { org, myOrgRole } = requireOrg(req);
@@ -123,7 +126,7 @@ export const removeMember = catchAsync(async (req: Request, res: Response) => {
     );
   }
 
-  await organizationService.removeMember(org, userId);
+  await organizationService.removeMember(org, userId, myOrgRole, user._id.toString());
 
   res.status(200).json({
     status: "success",

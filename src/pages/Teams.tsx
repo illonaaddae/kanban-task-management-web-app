@@ -111,6 +111,8 @@ export function Teams() {
   const canManage =
     org?.myRole === 'owner' || org?.myRole === 'orgAdmin' || org?.myRole === 'admin';
   const isOwner = org?.myRole === 'owner';
+  // Granting admin and acting on other admins is reserved for the owner.
+  const canManageAdmins = isOwner || org?.myRole === 'admin';
 
   const { data: invitations = [] } = useOrgInvitations(activeOrgId, canManage);
 
@@ -529,7 +531,7 @@ export function Teams() {
                           <span className={`${styles.badge} ${styles.badgeOwner}`}>Owner</span>
                         ) : (
                           <>
-                            {canManage ? (
+                            {canManageAdmins ? (
                               <div className={styles.roleSelect}>
                                 <Dropdown
                                   value={member.role}
@@ -544,7 +546,9 @@ export function Teams() {
                             )}
 
                             {/* Anyone may remove themselves - that is "leave". */}
-                            {(canManage || isSelf) && (
+                            {(isSelf ||
+                              canManageAdmins ||
+                              (canManage && member.role !== 'admin')) && (
                               <button
                                 type="button"
                                 className={styles.removeButton}

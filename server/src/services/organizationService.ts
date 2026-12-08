@@ -74,6 +74,33 @@ function roleFor(org: OrganizationDocument, userId: string): EffectiveOrgRole | 
   return entry.role === "admin" ? "orgAdmin" : "member";
 }
 
+/**
+ * Admins are managed by the owner. A team admin may manage plain members, but
+ * granting admin or demoting / removing another admin needs the owner (or the
+ * platform admin), so one admin cannot push their peers out.
+ */
+function assertCanManageMember(
+  org: OrganizationDocument,
+  targetUserId: string,
+  myOrgRole: EffectiveOrgRole,
+  callerId: string,
+  newRole?: OrgMemberRole,
+): void {
+  if (myOrgRole === "owner" || myOrgRole === "admin") return;
+
+  const target = org.members.find((m) => m.user.toString() === targetUserId);
+  // Not a member: let the caller's 404 handle it rather than leak a 403.
+  if (!target) return;
+
+  const isSelf = targetUserId === callerId;
+  const touchesAdmin = target.role === "admin" && !isSelf;
+  const grantsAdmin = newRole === "admin" && target.role !== "admin";
+
+  if (touchesAdmin || grantsAdmin) {
+    throw AppError.forbidden("Only the organization owner can manage admins");
+  }
+}
+
 export const organizationService = {
   /** Creates an organization owned by the caller. */
   async create(user: UserDocument, name: string): Promise<OrganizationView> {
@@ -186,12 +213,15 @@ export const organizationService = {
     targetUserId: string,
     role: OrgMemberRole,
     myOrgRole: EffectiveOrgRole,
+    callerId: string,
   ): Promise<OrganizationDetailView> {
     if (org.owner.toString() === targetUserId) {
       throw AppError.badRequest(
         "The organization owner's role cannot be changed",
       );
     }
+
+    assertCanManageMember(org, targetUserId, myOrgRole, callerId, role);
 
     const updated = await organizationRepository.updateMemberRole(
       org._id,
@@ -212,12 +242,16 @@ export const organizationService = {
   async removeMember(
     org: OrganizationDocument,
     targetUserId: string,
+    myOrgRole: EffectiveOrgRole,
+    callerId: string,
   ): Promise<void> {
     if (org.owner.toString() === targetUserId) {
       throw AppError.badRequest(
         "The organization owner cannot be removed - delete the organization instead",
       );
     }
+
+    assertCanManageMember(org, targetUserId, myOrgRole, callerId);
 
     const updated = await organizationRepository.removeMember(
       org._id,
