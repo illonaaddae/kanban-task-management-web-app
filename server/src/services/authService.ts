@@ -5,7 +5,7 @@ import { env } from "../config/env";
 import type { UserDocument } from "../models/User";
 import { userRepository } from "../repositories/userRepository";
 import { AppError } from "../utils/AppError";
-import { emailService } from "./emailService";
+import { emailService, type EmailResult } from "./emailService";
 import {
   generateTokens,
   verifyRefreshToken,
@@ -32,18 +32,36 @@ function hashToken(token: string): string {
   return crypto.createHash("sha256").update(token).digest("hex");
 }
 
+/** Minimum gap between verification emails to one account. */
+export const EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS = 60;
+
+const EMAIL_VERIFICATION_TTL_MS = EMAIL_VERIFICATION_TTL_HOURS * 60 * 60 * 1000;
+
 /**
  * Mints a fresh single-use verification token for `user`, stores only its
- * hash, and emails the link. Delivery failures are logged by emailService and
- * never fail the caller: the user can ask for another link.
+ * hash, and emails the link. With `throttle`, returns null without sending
+ * when the previous link went out within the cooldown.
  */
-async function sendVerification(user: UserDocument): Promise<void> {
+async function sendVerification(
+  user: UserDocument,
+  throttle = false,
+): Promise<EmailResult | null> {
   const token = crypto.randomBytes(32).toString("base64url");
-  const expiresAt = new Date(Date.now() + EMAIL_VERIFICATION_TTL_HOURS * 60 * 60 * 1000);
+  const now = Date.now();
+  const expiresAt = new Date(now + EMAIL_VERIFICATION_TTL_MS);
+  const replaceIfExpiresBy = throttle
+    ? new Date(now + EMAIL_VERIFICATION_TTL_MS - EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS * 1000)
+    : undefined;
 
-  await userRepository.setEmailVerificationToken(user._id, hashToken(token), expiresAt);
+  const stored = await userRepository.setEmailVerificationToken(
+    user._id,
+    hashToken(token),
+    expiresAt,
+    replaceIfExpiresBy,
+  );
+  if (!stored) return null;
 
-  await emailService.sendEmailVerification({
+  return emailService.sendEmailVerification({
     to: user.email,
     name: user.name,
     verifyUrl: `${env.FRONTEND_URL.replace(/\/+$/, "")}/verify-email/${token}`,
@@ -130,7 +148,17 @@ export const authService = {
   /** Emails a new verification link, replacing any outstanding one. */
   async resendVerification(user: UserDocument): Promise<{ alreadyVerified: boolean }> {
     if (user.emailVerified) return { alreadyVerified: true };
-    await sendVerification(user);
+
+    const result = await sendVerification(user, true);
+    if (!result) {
+      throw new AppError(
+        "A verification link was sent less than a minute ago. Check your inbox, or try again shortly.",
+        429,
+      );
+    }
+    if (!result.delivered) {
+      throw new AppError("We could not send the verification email right now. Try again later.", 503);
+    }
     return { alreadyVerified: false };
   },
 

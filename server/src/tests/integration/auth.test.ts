@@ -4,6 +4,7 @@ import app from "../../app";
 import { env } from "../../config/env";
 import { User } from "../../models/User";
 import { emailService } from "../../services/emailService";
+import { EMAIL_VERIFICATION_TTL_HOURS } from "../../services/authService";
 import { registerAndLogin, TEST_PASSWORD } from "../fixtures/auth";
 
 beforeAll(async () => {
@@ -197,9 +198,18 @@ describe("email verification", () => {
     await request(app).post("/auth/verify-email").send({}).expect(400);
   });
 
+  /** Moves the outstanding link's issue time back past the resend cooldown. */
+  const ageOutstandingLink = (userId: string) =>
+    User.findByIdAndUpdate(userId, {
+      emailVerificationExpiresAt: new Date(
+        Date.now() + EMAIL_VERIFICATION_TTL_HOURS * 60 * 60 * 1000 - 61_000,
+      ),
+    });
+
   it("resends a fresh link that replaces the old one", async () => {
     const links = captureVerificationLinks();
     const user = await registerAndLogin(app);
+    await ageOutstandingLink(user.user.id);
 
     await request(app)
       .post("/auth/verify-email/resend")
@@ -215,6 +225,37 @@ describe("email verification", () => {
       .post("/auth/verify-email")
       .send({ token: tokenOf(links[1]) })
       .expect(200);
+  });
+
+  it("429s a resend within the cooldown and sends nothing", async () => {
+    const links = captureVerificationLinks();
+    const user = await registerAndLogin(app);
+
+    await request(app)
+      .post("/auth/verify-email/resend")
+      .set(user.authHeader)
+      .expect(429);
+    expect(links).toHaveLength(1);
+
+    // The original link still works.
+    await request(app)
+      .post("/auth/verify-email")
+      .send({ token: tokenOf(links[0]) })
+      .expect(200);
+  });
+
+  it("reports a resend the email provider did not deliver", async () => {
+    captureVerificationLinks();
+    const user = await registerAndLogin(app);
+    await ageOutstandingLink(user.user.id);
+    jest
+      .spyOn(emailService, "sendEmailVerification")
+      .mockResolvedValue({ delivered: false, reason: "not configured" });
+
+    await request(app)
+      .post("/auth/verify-email/resend")
+      .set(user.authHeader)
+      .expect(503);
   });
 
   it("does not resend once verified, and needs a session", async () => {

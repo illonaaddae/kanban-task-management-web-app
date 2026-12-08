@@ -145,13 +145,28 @@ export const userRepository = {
     ).exec();
   },
 
+  /**
+   * Stores a new verification token. With `replaceIfExpiresBy`, an outstanding
+   * token expiring after that date is kept and null is returned instead, which
+   * is how resends are throttled without a separate timestamp.
+   */
   setEmailVerificationToken(
     id: UserId,
     tokenHash: string,
     expiresAt: Date,
+    replaceIfExpiresBy?: Date,
   ): Promise<UserDocument | null> {
-    return User.findByIdAndUpdate(
-      id,
+    const filter = replaceIfExpiresBy
+      ? {
+          _id: id,
+          $or: [
+            { emailVerificationExpiresAt: { $exists: false } },
+            { emailVerificationExpiresAt: { $lte: replaceIfExpiresBy } },
+          ],
+        }
+      : { _id: id };
+    return User.findOneAndUpdate(
+      filter,
       {
         $set: {
           emailVerificationTokenHash: tokenHash,
