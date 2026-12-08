@@ -846,7 +846,156 @@ describe("PATCH /orgs/:id/members/:userId", () => {
   });
 });
 
+describe("PATCH /orgs/:id/members/:userId - admins are the owner's to manage", () => {
+  it("403s an admin demoting another admin", async () => {
+    const owner = await registerAndLogin(app);
+    const admin = await registerAndLogin(app);
+    const peer = await registerAndLogin(app);
+    const org = await createOrg(owner);
+    await addMember(owner, org.id, admin, "admin");
+    await addMember(owner, org.id, peer, "admin");
+
+    await request(app)
+      .patch(`/orgs/${org.id}/members/${peer.user.id}`)
+      .set(admin.authHeader)
+      .send({ role: "member" })
+      .expect(403);
+
+    const stored = await Organization.findById(org.id);
+    const entry = stored?.members.find((m) => m.user.toString() === peer.user.id);
+    expect(entry?.role).toBe("admin");
+  });
+
+  it("403s an admin promoting a member to admin", async () => {
+    const owner = await registerAndLogin(app);
+    const admin = await registerAndLogin(app);
+    const member = await registerAndLogin(app);
+    const org = await createOrg(owner);
+    await addMember(owner, org.id, admin, "admin");
+    await addMember(owner, org.id, member);
+
+    await request(app)
+      .patch(`/orgs/${org.id}/members/${member.user.id}`)
+      .set(admin.authHeader)
+      .send({ role: "admin" })
+      .expect(403);
+  });
+
+  it("403s an admin demoting a peer addressed by an uppercase id", async () => {
+    const owner = await registerAndLogin(app);
+    const admin = await registerAndLogin(app);
+    const peer = await registerAndLogin(app);
+    const org = await createOrg(owner);
+    await addMember(owner, org.id, admin, "admin");
+    await addMember(owner, org.id, peer, "admin");
+
+    await request(app)
+      .patch(`/orgs/${org.id}/members/${peer.user.id.toUpperCase()}`)
+      .set(admin.authHeader)
+      .send({ role: "member" })
+      .expect(403);
+  });
+
+  it("lets a platform admin who is a plain member demote an admin", async () => {
+    const owner = await registerAndLogin(app);
+    const platformAdmin = await registerAndLogin(app, { role: "admin" });
+    const admin = await registerAndLogin(app);
+    const org = await createOrg(owner);
+    await addMember(owner, org.id, platformAdmin);
+    await addMember(owner, org.id, admin, "admin");
+
+    await request(app)
+      .patch(`/orgs/${org.id}/members/${admin.user.id}`)
+      .set(platformAdmin.authHeader)
+      .send({ role: "member" })
+      .expect(200);
+  });
+
+  it("lets an admin step down on their own", async () => {
+    const owner = await registerAndLogin(app);
+    const admin = await registerAndLogin(app);
+    const org = await createOrg(owner);
+    await addMember(owner, org.id, admin, "admin");
+
+    const res = await request(app)
+      .patch(`/orgs/${org.id}/members/${admin.user.id}`)
+      .set(admin.authHeader)
+      .send({ role: "member" })
+      .expect(200);
+
+    expect(res.body.data.organization.myRole).toBe("member");
+  });
+
+  it("lets the owner demote an admin", async () => {
+    const owner = await registerAndLogin(app);
+    const admin = await registerAndLogin(app);
+    const org = await createOrg(owner);
+    await addMember(owner, org.id, admin, "admin");
+
+    await request(app)
+      .patch(`/orgs/${org.id}/members/${admin.user.id}`)
+      .set(owner.authHeader)
+      .send({ role: "member" })
+      .expect(200);
+  });
+});
+
 describe("DELETE /orgs/:id/members/:userId", () => {
+  it("403s an admin removing another admin", async () => {
+    const owner = await registerAndLogin(app);
+    const admin = await registerAndLogin(app);
+    const peer = await registerAndLogin(app);
+    const org = await createOrg(owner);
+    await addMember(owner, org.id, admin, "admin");
+    await addMember(owner, org.id, peer, "admin");
+
+    await request(app)
+      .delete(`/orgs/${org.id}/members/${peer.user.id}`)
+      .set(admin.authHeader)
+      .expect(403);
+
+    const stored = await Organization.findById(org.id);
+    expect(stored?.members).toHaveLength(2);
+  });
+
+  it("lets an admin remove a plain member", async () => {
+    const owner = await registerAndLogin(app);
+    const admin = await registerAndLogin(app);
+    const member = await registerAndLogin(app);
+    const org = await createOrg(owner);
+    await addMember(owner, org.id, admin, "admin");
+    await addMember(owner, org.id, member);
+
+    await request(app)
+      .delete(`/orgs/${org.id}/members/${member.user.id}`)
+      .set(admin.authHeader)
+      .expect(200);
+  });
+
+  it("lets an admin leave on their own", async () => {
+    const owner = await registerAndLogin(app);
+    const admin = await registerAndLogin(app);
+    const org = await createOrg(owner);
+    await addMember(owner, org.id, admin, "admin");
+
+    await request(app)
+      .delete(`/orgs/${org.id}/members/${admin.user.id}`)
+      .set(admin.authHeader)
+      .expect(200);
+  });
+
+  it("lets the owner remove an admin", async () => {
+    const owner = await registerAndLogin(app);
+    const admin = await registerAndLogin(app);
+    const org = await createOrg(owner);
+    await addMember(owner, org.id, admin, "admin");
+
+    await request(app)
+      .delete(`/orgs/${org.id}/members/${admin.user.id}`)
+      .set(owner.authHeader)
+      .expect(200);
+  });
+
   it("lets an admin remove a member", async () => {
     const owner = await registerAndLogin(app);
     const member = await registerAndLogin(app);

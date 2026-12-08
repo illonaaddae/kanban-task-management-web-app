@@ -89,7 +89,12 @@ describe("organizationService - the organization vanished mid-request", () => {
     mockedOrgs.removeMember.mockResolvedValue(null);
 
     await expect(
-      organizationService.removeMember(fakeOrg(), MEMBER.toString()),
+      organizationService.removeMember(
+        fakeOrg(),
+        MEMBER.toString(),
+        "owner",
+        fakeUser(OWNER, "owner@example.com"),
+      ),
     ).rejects.toThrow(AppError);
   });
 });
