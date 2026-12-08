@@ -2,7 +2,7 @@ import cors from "cors";
 import express, { type Express } from "express";
 import pinoHttp from "pino-http";
 import { env } from "./config/env";
-import { logger } from "./config/logger";
+import { logger, redactUrl } from "./config/logger";
 import { errorHandler } from "./middlewares/errorHandler";
 import { notFound } from "./middlewares/notFound";
 import authRoutes from "./routes/authRoutes";
@@ -33,8 +33,14 @@ app.use(
       if (res.statusCode >= 400) return "warn";
       return "info";
     },
+    serializers: {
+      req(req: { url: string }) {
+        req.url = redactUrl(req.url);
+        return req;
+      },
+    },
     customSuccessMessage(req, res) {
-      return `${req.method} ${req.url} ${res.statusCode}`;
+      return `${req.method} ${redactUrl(req.url ?? "")} ${res.statusCode}`;
     },
   }),
 );

@@ -692,8 +692,8 @@ anything beyond identifying the user once.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/auth/google` | 302 to Google's consent screen. Mints a random `state` and parks it in a short-lived httpOnly cookie |
-| GET | `/auth/google/callback` | Verifies `state`, exchanges the code server-side, upserts the account, 302s to `FRONTEND_URL/login#token=…&refresh=…` |
+| GET | `/auth/google?nonce=` | 302 to Google's consent screen. Mints a random `state` and parks it, with the frontend's `nonce`, in short-lived httpOnly cookies |
+| GET | `/auth/google/callback` | Verifies `state`, exchanges the code server-side, upserts the account, 302s to `FRONTEND_URL/login#token=…&refresh=…&nonce=…`. The frontend only stores the tokens on `/login` when `nonce` matches the one it saved in sessionStorage (login CSRF protection) |
 
 - **CSRF**: `state` is 32 random bytes, stored in an `httpOnly`, `SameSite=Lax`,
   10-minute cookie scoped to `/auth`, and compared in constant time. `Lax` rather
