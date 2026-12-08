@@ -183,7 +183,89 @@ function invitationText(args: InvitationEmailArgs): string {
   ].join("\n");
 }
 
+export interface VerificationEmailArgs {
+  to: string;
+  name: string;
+  verifyUrl: string;
+  expiresInHours: number;
+}
+
+function verificationHtml(args: VerificationEmailArgs): string {
+  const name = escapeHtml(args.name);
+  const url = escapeHtml(args.verifyUrl);
+
+  return `<!doctype html>
+<html lang="en">
+  <body style="margin:0;padding:0;background:#f4f7fd;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;color:#000112;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f7fd;padding:32px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:12px;overflow:hidden;">
+            <tr>
+              <td style="background:#635fc7;padding:28px 32px;">
+                <span style="color:#ffffff;font-size:20px;font-weight:700;letter-spacing:-0.3px;">kanban</span>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:32px;">
+                <h1 style="margin:0 0 16px;font-size:22px;line-height:1.35;font-weight:700;">
+                  Confirm your email, ${name}
+                </h1>
+                <p style="margin:0 0 24px;font-size:15px;line-height:1.6;color:#4b5563;">
+                  Confirm this address to accept team invitations sent to it.
+                </p>
+                <table role="presentation" cellpadding="0" cellspacing="0">
+                  <tr>
+                    <td style="border-radius:24px;background:#635fc7;">
+                      <a href="${url}" style="display:inline-block;padding:14px 28px;font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;">
+                        Confirm email
+                      </a>
+                    </td>
+                  </tr>
+                </table>
+                <p style="margin:24px 0 0;font-size:13px;line-height:1.6;color:#828fa3;">
+                  This link expires in ${args.expiresInHours} hours and can be used once.
+                  If you did not create an account, you can ignore this email.
+                </p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:20px 32px;border-top:1px solid #e4ebfa;">
+                <p style="margin:0;font-size:12px;line-height:1.6;color:#828fa3;word-break:break-all;">
+                  Button not working? Paste this into your browser:<br />${url}
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+}
+
+function verificationText(args: VerificationEmailArgs): string {
+  return [
+    `Hi ${args.name},`,
+    "",
+    "Confirm your email address for kanban:",
+    args.verifyUrl,
+    "",
+    `This link expires in ${args.expiresInHours} hours and can be used once.`,
+    "If you did not create an account, you can ignore this email.",
+  ].join("\n");
+}
+
 export const emailService = {
+  sendEmailVerification(args: VerificationEmailArgs): Promise<EmailResult> {
+    return send({
+      to: args.to,
+      subject: "Confirm your email address",
+      html: verificationHtml(args),
+      text: verificationText(args),
+    });
+  },
+
   sendOrganizationInvitation(args: InvitationEmailArgs): Promise<EmailResult> {
     return send({
       to: args.to,

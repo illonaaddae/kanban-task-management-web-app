@@ -152,20 +152,41 @@ async function fetchProfile(accessToken: string): Promise<GoogleProfile> {
  * An **unverified** Google email is never used to link. Without that check,
  * anyone who could get Google to issue a profile carrying someone else's
  * unverified address could take over that account.
+ *
+ * The local side is checked too: an account whose owner never proved they
+ * control the address may have been registered by someone else in advance. Its
+ * password is removed and its sessions revoked as it is linked (see
+ * `userRepository.linkGoogleId`), so the squatter cannot keep a way in.
  */
 async function upsertUser(profile: GoogleProfile): Promise<{
   user: UserDocument;
   isNewUser: boolean;
 }> {
   const existingByGoogleId = await userRepository.findByGoogleId(profile.sub);
-  if (existingByGoogleId) return { user: existingByGoogleId, isNewUser: false };
+  if (existingByGoogleId) {
+    if (
+      profile.email_verified &&
+      !existingByGoogleId.emailVerified &&
+      existingByGoogleId.email === profile.email.toLowerCase()
+    ) {
+      const verified = await userRepository.markEmailVerified(existingByGoogleId._id);
+      return { user: verified ?? existingByGoogleId, isNewUser: false };
+    }
+    return { user: existingByGoogleId, isNewUser: false };
+  }
 
   if (profile.email_verified) {
     const existingByEmail = await userRepository.findByEmail(profile.email);
 
     if (existingByEmail) {
-      const linked = await userRepository.linkGoogleId(existingByEmail._id, profile.sub);
-      logger.info({ userId: existingByEmail._id.toString() }, "Linked Google to an existing account");
+      const wasVerified = existingByEmail.emailVerified;
+      const linked = await userRepository.linkGoogleId(existingByEmail, profile.sub);
+      logger.info(
+        { userId: existingByEmail._id.toString(), reclaimed: !wasVerified },
+        wasVerified
+          ? "Linked Google to an existing account"
+          : "Linked Google to an unverified account - password removed and sessions revoked",
+      );
       return { user: linked ?? existingByEmail, isNewUser: false };
     }
   }
@@ -174,6 +195,8 @@ async function upsertUser(profile: GoogleProfile): Promise<{
     name: profile.name?.trim() || profile.email.split("@")[0],
     email: profile.email,
     googleId: profile.sub,
+    // Google has vouched for the address only when it says so.
+    emailVerified: profile.email_verified === true,
     // No password: the User schema only requires one when googleId is absent.
     role: "editor",
     ...(profile.picture ? { avatar: profile.picture } : {}),

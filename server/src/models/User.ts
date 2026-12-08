@@ -20,6 +20,16 @@ export interface IUser {
   themePreference: ThemePreference;
   avatar?: string;
   googleId?: string;
+  /**
+   * True once the user has proved they control `email`: by following the
+   * verification link, or by signing in with Google on a Google-verified
+   * address. Anything that trusts the address as an identity (Google account
+   * linking, invitations matched by email) must check this first.
+   */
+  emailVerified: boolean;
+  /** SHA-256 of the outstanding verification token. Never selected by default. */
+  emailVerificationTokenHash?: string;
+  emailVerificationExpiresAt?: Date;
   /** Bumped on logout/password change to invalidate outstanding refresh tokens. */
   tokenVersion: number;
   createdAt: Date;
@@ -32,6 +42,13 @@ export interface IUserMethods {
 
 export type UserModel = Model<IUser, Record<string, never>, IUserMethods>;
 export type UserDocument = HydratedDocument<IUser, IUserMethods>;
+
+const HIDDEN_PATHS = [
+  "password",
+  "tokenVersion",
+  "emailVerificationTokenHash",
+  "emailVerificationExpiresAt",
+] as const;
 
 const userSchema = new Schema<IUser, UserModel, IUserMethods>(
   {
@@ -87,14 +104,19 @@ const userSchema = new Schema<IUser, UserModel, IUserMethods>(
       unique: true,
       sparse: true,
     },
+    // Missing on accounts created before the flag existed, which then read as
+    // unverified - the safe default for a field that grants trust.
+    emailVerified: { type: Boolean, default: false },
+    emailVerificationTokenHash: { type: String, select: false, index: { sparse: true } },
+    emailVerificationExpiresAt: { type: Date, select: false },
     tokenVersion: { type: Number, default: 0 },
   },
   {
     timestamps: true,
     // tokenVersion is internal session-invalidation state - the client has no
     // use for it and exposing it advertises how revocation works.
-    toJSON: toJSONOptions(["password", "tokenVersion"]),
-    toObject: toJSONOptions(["password", "tokenVersion"]),
+    toJSON: toJSONOptions(HIDDEN_PATHS),
+    toObject: toJSONOptions(HIDDEN_PATHS),
   },
 );
 

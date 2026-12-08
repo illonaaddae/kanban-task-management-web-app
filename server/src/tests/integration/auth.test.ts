@@ -3,6 +3,7 @@ import request from "supertest";
 import app from "../../app";
 import { env } from "../../config/env";
 import { User } from "../../models/User";
+import { emailService } from "../../services/emailService";
 import { registerAndLogin, TEST_PASSWORD } from "../fixtures/auth";
 
 beforeAll(async () => {
@@ -38,6 +39,14 @@ describe("POST /auth/register", () => {
     expect(res.body.data.user).not.toHaveProperty("_id");
     expect(res.body.data.user).not.toHaveProperty("__v");
     expect(res.body.data.user).not.toHaveProperty("tokenVersion");
+    expect(res.body.data.user).not.toHaveProperty("emailVerificationTokenHash");
+    expect(res.body.data.user).not.toHaveProperty("emailVerificationExpiresAt");
+  });
+
+  it("starts the account unverified", async () => {
+    const res = await request(app).post("/auth/register").send(credentials).expect(201);
+
+    expect(res.body.data.user.emailVerified).toBe(false);
   });
 
   it("issues an access token carrying only id, role and tokenVersion", async () => {
@@ -123,6 +132,103 @@ describe("POST /auth/register", () => {
 
       expect(res.body.data.user.role).toBe("editor");
     });
+  });
+});
+
+describe("email verification", () => {
+  /** Captures the link the verification email would have carried. */
+  function captureVerificationLinks() {
+    const links: string[] = [];
+    jest
+      .spyOn(emailService, "sendEmailVerification")
+      .mockImplementation(async (args) => {
+        links.push(args.verifyUrl);
+        return { delivered: true };
+      });
+    return links;
+  }
+
+  const tokenOf = (url: string) => url.split("/verify-email/")[1] as string;
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it("emails a link on register that verifies the address once", async () => {
+    const links = captureVerificationLinks();
+    const res = await request(app).post("/auth/register").send(credentials).expect(201);
+
+    expect(links).toHaveLength(1);
+    const token = tokenOf(links[0]);
+
+    const verified = await request(app)
+      .post("/auth/verify-email")
+      .send({ token })
+      .expect(200);
+    expect(verified.body.data.user).toMatchObject({
+      id: res.body.data.user.id,
+      emailVerified: true,
+    });
+
+    // Single use.
+    await request(app).post("/auth/verify-email").send({ token }).expect(400);
+  });
+
+  it("rejects an unknown or expired token", async () => {
+    const links = captureVerificationLinks();
+    const res = await request(app).post("/auth/register").send(credentials).expect(201);
+
+    await request(app)
+      .post("/auth/verify-email")
+      .send({ token: "not-a-real-token" })
+      .expect(400);
+
+    await User.findByIdAndUpdate(res.body.data.user.id, {
+      emailVerificationExpiresAt: new Date(Date.now() - 1000),
+    });
+    await request(app)
+      .post("/auth/verify-email")
+      .send({ token: tokenOf(links[0]) })
+      .expect(400);
+
+    const stored = await User.findById(res.body.data.user.id);
+    expect(stored?.emailVerified).toBe(false);
+  });
+
+  it("400s a missing token", async () => {
+    await request(app).post("/auth/verify-email").send({}).expect(400);
+  });
+
+  it("resends a fresh link that replaces the old one", async () => {
+    const links = captureVerificationLinks();
+    const user = await registerAndLogin(app);
+
+    await request(app)
+      .post("/auth/verify-email/resend")
+      .set(user.authHeader)
+      .expect(200);
+
+    expect(links).toHaveLength(2);
+    await request(app)
+      .post("/auth/verify-email")
+      .send({ token: tokenOf(links[0]) })
+      .expect(400);
+    await request(app)
+      .post("/auth/verify-email")
+      .send({ token: tokenOf(links[1]) })
+      .expect(200);
+  });
+
+  it("does not resend once verified, and needs a session", async () => {
+    const links = captureVerificationLinks();
+    const user = await registerAndLogin(app, { verified: true });
+
+    const res = await request(app)
+      .post("/auth/verify-email/resend")
+      .set(user.authHeader)
+      .expect(200);
+    expect(res.body.data.message).toMatch(/already verified/i);
+    expect(links).toHaveLength(1);
+
+    await request(app).post("/auth/verify-email/resend").expect(401);
   });
 });
 

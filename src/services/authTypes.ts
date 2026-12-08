@@ -8,6 +8,11 @@ export interface User {
    * do not have one - only the API provider fills it in.
    */
   themePreference?: 'light' | 'dark';
+  /**
+   * Whether the address is proven. Optional for the same reason as
+   * `themePreference`: only the API provider tracks it.
+   */
+  emailVerified?: boolean;
 }
 
 export interface AuthService {

@@ -9,6 +9,7 @@ interface ApiUser {
   role: "admin" | "editor" | "viewer";
   themePreference: "light" | "dark";
   avatar?: string;
+  emailVerified?: boolean;
 }
 
 interface AuthResponse {
@@ -24,6 +25,7 @@ function toUser(user: ApiUser): User {
     name: user.name,
     avatar: user.avatar,
     themePreference: user.themePreference,
+    emailVerified: user.emailVerified,
   };
 }
 

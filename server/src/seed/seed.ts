@@ -78,6 +78,8 @@ async function upsertUser(spec: SeedUserSpec, password: string): Promise<UserDoc
   user.name = spec.name;
   user.role = spec.role;
   user.password = password;
+  // Seeded addresses are fixtures we own, not claims to verify.
+  user.emailVerified = true;
   user.themePreference = spec.key === "viewer" ? "dark" : "light";
 
   await user.save();

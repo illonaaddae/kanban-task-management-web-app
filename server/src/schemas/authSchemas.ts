@@ -28,6 +28,15 @@ export const refreshSchema = z.object({
   refreshToken: z.string("Refresh token is required").min(1, "Refresh token is required"),
 });
 
+export const verifyEmailSchema = z.object({
+  token: z
+    .string("Verification token is required")
+    .trim()
+    .min(1, "Verification token is required")
+    .max(200, "Verification token is invalid"),
+});
+
+export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type RefreshInput = z.infer<typeof refreshSchema>;

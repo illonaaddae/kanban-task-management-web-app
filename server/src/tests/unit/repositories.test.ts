@@ -69,11 +69,52 @@ describe("userRepository", () => {
   it("links a Google identity to an existing account", async () => {
     const user = await userRepository.create(input);
 
-    const linked = await userRepository.linkGoogleId(user._id, "google-sub-1");
+    const verified = await userRepository.markEmailVerified(user._id);
+
+    const linked = await userRepository.linkGoogleId(verified!, "google-sub-1");
     expect(linked!.googleId).toBe("google-sub-1");
 
     const byGoogle = await userRepository.findByGoogleId("google-sub-1");
     expect(byGoogle!._id.toString()).toBe(user._id.toString());
+
+    // A verified owner keeps their password and sessions.
+    const withPassword = await userRepository.findByIdWithPassword(user._id);
+    expect(withPassword!.password).toBeDefined();
+    expect(withPassword!.tokenVersion).toBe(0);
+  });
+
+  it("strips the password and revokes sessions when linking an unverified account", async () => {
+    const user = await userRepository.create(input);
+    expect(user.emailVerified).toBe(false);
+
+    const linked = await userRepository.linkGoogleId(user, "google-sub-2");
+    expect(linked!.googleId).toBe("google-sub-2");
+    expect(linked!.emailVerified).toBe(true);
+    expect(linked!.tokenVersion).toBe(1);
+
+    const withPassword = await userRepository.findByIdWithPassword(user._id);
+    expect(withPassword!.password).toBeUndefined();
+  });
+
+  it("consumes an email verification token exactly once, and only before expiry", async () => {
+    const user = await userRepository.create(input);
+    await userRepository.setEmailVerificationToken(
+      user._id,
+      "hash-1",
+      new Date(Date.now() + 60_000),
+    );
+
+    const verified = await userRepository.consumeEmailVerificationToken("hash-1");
+    expect(verified!.emailVerified).toBe(true);
+    expect(await userRepository.consumeEmailVerificationToken("hash-1")).toBeNull();
+
+    const other = await userRepository.create({ ...input, email: "late@example.com" });
+    await userRepository.setEmailVerificationToken(
+      other._id,
+      "hash-2",
+      new Date(Date.now() - 1000),
+    );
+    expect(await userRepository.consumeEmailVerificationToken("hash-2")).toBeNull();
   });
 });
 

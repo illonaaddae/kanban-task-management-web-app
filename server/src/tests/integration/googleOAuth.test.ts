@@ -392,7 +392,10 @@ describe("GET /auth/google/callback - account upsert", () => {
   });
 
   it("links Google to an existing password account on a verified email", async () => {
-    const existing = await registerAndLogin(app, { email: "linkme@example.com" });
+    const existing = await registerAndLogin(app, {
+      email: "linkme@example.com",
+      verified: true,
+    });
 
     mockGoogle({
       sub: "link-sub",
@@ -413,7 +416,10 @@ describe("GET /auth/google/callback - account upsert", () => {
   });
 
   it("lets the linked account still sign in with its password", async () => {
-    const existing = await registerAndLogin(app, { email: "bothways@example.com" });
+    const existing = await registerAndLogin(app, {
+      email: "bothways@example.com",
+      verified: true,
+    });
 
     mockGoogle({
       sub: "bothways-sub",
@@ -426,6 +432,36 @@ describe("GET /auth/google/callback - account upsert", () => {
       .post("/auth/login")
       .send({ email: "bothways@example.com", password: existing.password })
       .expect(200);
+  });
+
+  it("evicts a squatter when linking to an account whose email was never verified", async () => {
+    // Mallory registered alice's address with her own password, never able to
+    // verify it. Alice then signs in with Google.
+    const squatter = await registerAndLogin(app, { email: "alice@example.com" });
+
+    mockGoogle({
+      sub: "alice-sub",
+      email: "alice@example.com",
+      email_verified: true,
+      name: "Alice",
+    });
+    await completeFlow();
+
+    const user = await User.findById(squatter.user.id).select("+password");
+    expect(user?.googleId).toBe("alice-sub");
+    expect(user?.emailVerified).toBe(true);
+    // The squatter's password no longer signs in...
+    expect(user?.password).toBeUndefined();
+    await request(app)
+      .post("/auth/login")
+      .send({ email: "alice@example.com", password: squatter.password })
+      .expect(401);
+    // ...and every session they already held is revoked.
+    await request(app).get("/auth/me").set(squatter.authHeader).expect(401);
+    await request(app)
+      .post("/auth/refresh")
+      .send({ refreshToken: squatter.refreshToken })
+      .expect(401);
   });
 
   it("does NOT link on an unverified email - it creates a separate account", async () => {
