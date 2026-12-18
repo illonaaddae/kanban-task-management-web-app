@@ -74,7 +74,7 @@ describe("User model", () => {
   describe("serialisation", () => {
     it("exposes id, hides _id, __v, password and tokenVersion", async () => {
       const user = await User.create(validUser);
-      const json = user.toJSON() as Record<string, unknown>;
+      const json = user.toJSON() as unknown as Record<string, unknown>;
 
       expect(json.id).toBe(user._id.toString());
       expect(json).not.toHaveProperty("_id");
@@ -162,7 +162,7 @@ describe("Board model", () => {
 
   it("mirrors title as name in JSON so the frontend shape is unchanged", async () => {
     const board = await Board.create({ title: "Platform Launch", owner: ownerId });
-    const json = board.toJSON() as Record<string, unknown>;
+    const json = board.toJSON() as unknown as Record<string, unknown>;
 
     expect(board.name).toBe("Platform Launch");
     expect(json.name).toBe("Platform Launch");
@@ -184,7 +184,7 @@ describe("Board model", () => {
       collaborators: [{ user: collaboratorId, role: "viewer" }],
     });
 
-    const json = board.toJSON() as { collaborators: Record<string, unknown>[] };
+    const json = board.toJSON() as unknown as { collaborators: Record<string, unknown>[] };
     expect(json.collaborators[0]).not.toHaveProperty("_id");
     expect(json.collaborators[0].role).toBe("viewer");
   });
@@ -214,7 +214,7 @@ describe("Column model", () => {
 
     expect(column.name).toBe("Todo");
     expect(column.position).toBe(0);
-    expect((column.toJSON() as Record<string, unknown>).name).toBe("Todo");
+    expect((column.toJSON() as unknown as Record<string, unknown>).name).toBe("Todo");
   });
 
   it("rejects a negative position", async () => {
@@ -248,7 +248,7 @@ describe("Task model", () => {
       subtasks: [{ title: "Sign up page", isCompleted: true }, { title: "Sign in page" }],
     });
 
-    const json = task.toJSON() as { subtasks: Record<string, unknown>[] };
+    const json = task.toJSON() as unknown as { subtasks: Record<string, unknown>[] };
     expect(json.subtasks).toEqual([
       { title: "Sign up page", isCompleted: true },
       { title: "Sign in page", isCompleted: false },

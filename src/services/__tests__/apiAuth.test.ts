@@ -19,7 +19,7 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  global.fetch = vi.fn(async () =>
+  globalThis.fetch = vi.fn(async () =>
     new Response(
       JSON.stringify({
         status: 'success',

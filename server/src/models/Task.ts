@@ -19,8 +19,8 @@ export interface ITask {
    * rename rather than being derived per request.
    */
   status: string;
-  assignedTo?: Types.ObjectId;
-  dueDate?: Date;
+  assignedTo?: Types.ObjectId | null;
+  dueDate?: Date | null;
   subtasks: ISubtask[];
   createdAt: Date;
   updatedAt: Date;
