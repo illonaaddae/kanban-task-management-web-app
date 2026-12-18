@@ -46,7 +46,7 @@ export const columnRepository = {
 
   updateById(id: ColumnId, updates: UpdateColumnInput): Promise<ColumnDocument | null> {
     return Column.findByIdAndUpdate(id, updates, {
-      new: true,
+      returnDocument: "after",
       runValidators: true,
     }).exec();
   },

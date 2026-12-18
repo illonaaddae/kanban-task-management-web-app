@@ -94,7 +94,7 @@ function toFullTask(task: TaskDocument): FullBoardTask {
 }
 
 export function withMyRole(board: BoardDocument, myRole: EffectiveRole): BoardWithRole {
-  return { ...(board.toJSON() as Record<string, unknown>), myRole };
+  return { ...(board.toJSON() as unknown as Record<string, unknown>), myRole };
 }
 
 function roleOnBoard(

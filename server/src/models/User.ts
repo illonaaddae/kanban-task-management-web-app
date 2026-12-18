@@ -120,13 +120,12 @@ const userSchema = new Schema<IUser, UserModel, IUserMethods>(
   },
 );
 
-userSchema.pre("save", async function hashPassword(next) {
+userSchema.pre("save", async function hashPassword() {
   // Only on create or an actual password change - otherwise every unrelated
   // save would re-hash the stored hash and lock the user out.
-  if (!this.isModified("password") || !this.password) return next();
+  if (!this.isModified("password") || !this.password) return;
 
   this.password = await bcrypt.hash(this.password, BCRYPT_COST);
-  next();
 });
 
 userSchema.methods.comparePassword = async function comparePassword(

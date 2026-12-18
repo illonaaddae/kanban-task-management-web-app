@@ -65,7 +65,7 @@ export const userRepository = {
 
   updateById(id: UserId, updates: UpdateUserInput): Promise<UserDocument | null> {
     return User.findByIdAndUpdate(id, updates, {
-      new: true,
+      returnDocument: "after",
       runValidators: true,
     }).exec();
   },
@@ -88,7 +88,7 @@ export const userRepository = {
     return User.findByIdAndUpdate(
       id,
       { $inc: { tokenVersion: 1 } },
-      { new: true },
+      { returnDocument: "after" },
     ).exec();
   },
 
@@ -107,7 +107,7 @@ export const userRepository = {
       return User.findByIdAndUpdate(
         user._id,
         { $set: { googleId } },
-        { new: true },
+        { returnDocument: "after" },
       ).exec();
     }
 
@@ -124,12 +124,12 @@ export const userRepository = {
         },
         $inc: { tokenVersion: 1 },
       },
-      { new: true },
+      { returnDocument: "after" },
     ).exec();
 
     return (
       reclaimed ??
-      User.findByIdAndUpdate(user._id, { $set: { googleId } }, { new: true }).exec()
+      User.findByIdAndUpdate(user._id, { $set: { googleId } }, { returnDocument: "after" }).exec()
     );
   },
 
@@ -141,7 +141,7 @@ export const userRepository = {
         $set: { emailVerified: true },
         $unset: { emailVerificationTokenHash: 1, emailVerificationExpiresAt: 1 },
       },
-      { new: true },
+      { returnDocument: "after" },
     ).exec();
   },
 
@@ -173,7 +173,7 @@ export const userRepository = {
           emailVerificationExpiresAt: expiresAt,
         },
       },
-      { new: true },
+      { returnDocument: "after" },
     ).exec();
   },
 
@@ -191,7 +191,7 @@ export const userRepository = {
         $set: { emailVerified: true },
         $unset: { emailVerificationTokenHash: 1, emailVerificationExpiresAt: 1 },
       },
-      { new: true },
+      { returnDocument: "after" },
     ).exec();
   },
 

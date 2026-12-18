@@ -77,7 +77,7 @@ export const boardRepository = {
 
   updateById(id: BoardId, updates: UpdateBoardInput): Promise<BoardDocument | null> {
     return Board.findByIdAndUpdate(id, updates, {
-      new: true,
+      returnDocument: "after",
       runValidators: true,
     }).exec();
   },
@@ -99,7 +99,7 @@ export const boardRepository = {
     return Board.findOneAndUpdate(
       { _id: boardId, "collaborators.user": { $ne: userId } },
       { $push: { collaborators: { user: userId, role } } },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     ).exec();
   },
 
@@ -111,7 +111,7 @@ export const boardRepository = {
     return Board.findOneAndUpdate(
       { _id: boardId, "collaborators.user": userId },
       { $set: { "collaborators.$.role": role } },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     ).exec();
   },
 
@@ -119,7 +119,7 @@ export const boardRepository = {
     return Board.findOneAndUpdate(
       { _id: boardId },
       { $pull: { collaborators: { user: userId } } },
-      { new: true },
+      { returnDocument: "after" },
     ).exec();
   },
 
