@@ -82,7 +82,7 @@ export const taskRepository = {
 
   updateById(id: TaskId, updates: UpdateTaskInput): Promise<TaskDocument | null> {
     return Task.findByIdAndUpdate(id, updates, {
-      new: true,
+      returnDocument: "after",
       runValidators: true,
     }).exec();
   },

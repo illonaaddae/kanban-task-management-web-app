@@ -1,3 +1,4 @@
+import * as os from "node:os";
 import mongoose from "mongoose";
 
 /**
@@ -15,6 +16,10 @@ beforeAll(async () => {
 
   await mongoose.connect(uri, {
     dbName: `kanban-test-${process.env.JEST_WORKER_ID ?? "1"}`,
+    // MongoDB driver 7 loads `os` through a dynamic import(), which Jest's
+    // CommonJS sandbox rejects. The handshake then goes out without client
+    // metadata and the server refuses it, so hand the driver `os` directly.
+    runtimeAdapters: { os },
   });
 });
 

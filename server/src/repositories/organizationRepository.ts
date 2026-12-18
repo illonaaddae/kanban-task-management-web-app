@@ -61,7 +61,7 @@ export const organizationRepository = {
     updates: Partial<{ name: string }>,
   ): Promise<OrganizationDocument | null> {
     return Organization.findByIdAndUpdate(id, updates, {
-      new: true,
+      returnDocument: "after",
       runValidators: true,
     }).exec();
   },
@@ -84,7 +84,7 @@ export const organizationRepository = {
     return Organization.findOneAndUpdate(
       { _id: orgId, "members.user": { $ne: userId } },
       { $push: { members: { user: userId, role, joinedAt: new Date() } } },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     ).exec();
   },
 
@@ -97,7 +97,7 @@ export const organizationRepository = {
     return Organization.findOneAndUpdate(
       { _id: orgId, "members.user": userId },
       { $set: { "members.$.role": role } },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     ).exec();
   },
 
@@ -105,7 +105,7 @@ export const organizationRepository = {
     return Organization.findOneAndUpdate(
       { _id: orgId, "members.user": userId },
       { $pull: { members: { user: userId } } },
-      { new: true },
+      { returnDocument: "after" },
     ).exec();
   },
 };

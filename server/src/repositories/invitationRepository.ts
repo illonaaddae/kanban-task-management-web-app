@@ -68,7 +68,7 @@ export const invitationRepository = {
     return Invitation.findOneAndUpdate(
       { _id: id, status: "pending" },
       { $set: { status: "accepted", acceptedBy: userId, acceptedAt: new Date() } },
-      { new: true },
+      { returnDocument: "after" },
     ).exec();
   },
 
@@ -76,7 +76,7 @@ export const invitationRepository = {
     return Invitation.findOneAndUpdate(
       { _id: id, status: "pending" },
       { $set: { status: "revoked" } },
-      { new: true },
+      { returnDocument: "after" },
     ).exec();
   },
 
